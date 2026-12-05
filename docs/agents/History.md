@@ -125,3 +125,35 @@ und erst am laufenden Bus auffiel - wer an denselben Stellen arbeitet, läuft in
   Abbildung wie `acknowledgeFlags()` in der Schicht, aber mit abweichender Bedeutung - die eine löscht
   Bits vorher, die andere ODERt nur), `addFlags()`/`resetFlags()` sowie mehrere unbenutzte Konstanten
   in `Types.h`.
+
+## Befunde aus dem Chip-Emulator (2.1.0)
+
+Beim Testen des Treibers gegen den Emulator (`docs/agents/Emulator.md`) aufgefallen. **Es sind Befunde, keine Korrekturen:**
+der Treiber wurde in diesem Vorhaben bewusst nicht geändert, die betroffenen Tests halten das heutige Verhalten fest
+(`test_emulator_connection.cpp` L56/L57, `test_emulator_send.cpp`, `test_emulator_line.cpp`). Ob etwas davon behoben wird,
+entscheidet der Anwender; wer es tut, ändert den jeweiligen Test mit.
+
+- **Ein falscher `BcuType` bleibt unentdeckt.** Ein NCN-Chip mit `begin(BcuType::Tpuart2)` verbindet sich, `bcuChip()`
+  meldet `Tpuart2` und `isAutoAcknowledge()` ist im Treiber wahr - im Chip ist die Auto-Quittung aber aus, der Chip bleibt im
+  Reset-Zustand. Ein Siemens-Chip mit `begin(BcuType::Ncn5120)` bleibt verbunden, `bcuChip()` meldet `Unknown`, und es kommt
+  etwa einmal je Sekunde ein Protokollfehler. Der Treiber prüft nirgends, ob die Antworten zum angegebenen Typ passen.
+- **Jedes Echo wird als TX-Frame gemeldet, auch jede Wiederholung.** Wiederholt der Chip ein eigenes Telegramm
+  (NACK/BUSY), sieht der Aufrufer jede Wiederholung als eigenen TX-Frame, nicht ein Telegramm mit Wiederholungen.
+- **Eine verspätete Quittung ist über den Treiber gegen den Emulator nicht erreichbar.** Das Fenster schließt
+  strukturell mit dem Lesen des letzten Telegrammbytes (`Emulator.md`, I51), der Treiber kann dahinter nichts mehr
+  nachreichen; der Fall ist nur auf Ebene 0 (ohne Treiber) prüfbar.
+- **Nach einem Neuaufbau sendet der Treiber ein abgebrochenes Telegramm mit R=1 erneut.** Hat der Empfänger es schon
+  bekommen, kommt es doppelt an, und der Wiederholungsfilter des Empfängers fängt es nicht ab (Ursache nicht weiter untersucht).
+- **Eigene Echos mit R=0 zählen in `getRxRepeatedFrames()`.** Der Zähler führt damit Echos mit, die keine
+  Wiederholungen eines fremden Telegramms sind.
+- **`begin(BcuType::Tpuart2)` probiert nur 19200** (L57, bekannte Lücke): ein TP-UART 2+, dessen BDS-Pin auf 115200
+  gestrappt ist, wird nie erkannt. Dasselbe gilt für einen TPUART2 mit BDS = 1 (9600).
+- **Offene Datenblattpunkte**, nicht an der Hardware bestätigt: Das Verhalten des NCN bei `80h` nach einem
+  `U_L_DataOffset` jenseits von 64 Oktetten (`U_L_DataCont` an Position Offset*64) ist **abgeleitet** - nur so sind die
+  263 Oktette erreichbar, die das Datenblatt zusagt (S. 42), Tabelle 12 nennt `81-BF` aber nur für Offset 0. Am NCN5130
+  nachzumessen. Die Antwort des NCN5120 auf `U_IntRegRd.req` `3Dh` (kein RevID-Register) ist **provisorisch `00h`**.
+- **Die Hardwareläufe der Emulator-Sammlung (`pico_test`, `esp32_test`) sind nur gebaut, nicht gefahren**; ihre Laufzeit
+  ist ungemessen (`pump()` ist dort Echtzeit). Vor der Freigabe nachholen (`docs/agents/Build.md`).
+- **`Bus::Tcp`: bekannte Grenzen.** Ein ungültiger Rahmen wird positiv bestätigt (Auto-Ack), und ein Telegramm im
+  Sendepuffer oder Socket beim Verbindungsabbruch geht trotz positivem `L_Data.con` verloren (`Emulator.md`).
+  Unter macOS nicht geprüft.

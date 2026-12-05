@@ -1,5 +1,15 @@
 # Changes
 
+## 2.1.0: 2026-12-05
+
+* New: Chip emulator for the NCN5120, NCN5121, NCN5130 and the Siemens TPUART2 / TP-UART 2+, built from the datasheets (`src/TPUart/Emulator/`). It sits under the `DataLinkLayer` through the new `Interface::Emulator`, so the whole datalink layer runs without hardware: acknowledge, NAK/BUSY, repetitions, arbitration, bus voltage, chip detection. It has no clock, no threads and no heap.
+* New: `Bus::Local`, a TP line inside the process that connects several emulators, with a recording and replay of telegrams.
+* New: `Bus::Tcp`, host only, connects emulators to a TP line of OpenKNX Virtual over TCP. It needs only IP and port (an optional name goes out as hello) and opens one connection per emulator, so several devices share one line. It acknowledges every own telegram itself. On Windows with MinGW the host project has to link `ws2_32`.
+* New: 152 test cases on three levels (the chip alone, the driver against the chip, several devices on one line plus `Bus::Tcp`); `native_test` grows from 138 to 290 cases and still runs in about a second. On hardware `Bus::Tcp` and a few slow cases are left out. An opt-in run with two emulated devices against a running Virtual is enabled with `TPUART_EMULATOR_VIRTUAL=host:port[:name]`.
+* Note: The emulator is only built with `-D TPUART_EMULATOR` (opt-in, set in the test envs of `platformio.ini`); without it all emulator sources compile to nothing and the headers stop with `#error`, so firmware builds are unaffected.
+* Note: The emulator is not interrupt-safe and has to be driven from a single context.
+* Note: The driver is unchanged. Findings from testing against the emulator (a wrong `BcuType` goes undetected, every repetition is reported as a TX frame, and others) are recorded in `docs/agents/History.md`, not fixed.
+
 ## 2.0.1: 2026-11-25
 
 * Fix: A telegram of our own could be reported as unconfirmed although the BCU confirmed it. The answer to the once-per-second state request regularly lands between the echo and the `L_Data.con`, and the receiver took it as the end of the wait - the telegram went out without `DATA_CON`, so the stack saw a failed transmission. Now only the confirmation, the timeout, a new telegram or a `U_Reset.ind` end the wait; any other control byte in between is evaluated and the wait goes on. This also covers the unsolicited `U_State.ind` of the TPUART2. (@mpl1337)

@@ -6,3 +6,6 @@
 
 # Herstellerdatenblätter - dürfen nicht ins Repository (siehe AGENTS.md)
 docs/datasheets/
+
+# Worktrees von Claude-Sitzungen - nie einchecken
+.claude/worktrees/

@@ -28,6 +28,23 @@
 
 using namespace TPUart;
 
+// Aus test_emulator_connection.cpp: gibt dessen DataLinkLayer frei, auch wenn ein Fall mitten drin abbrach.
+void releaseEmulatorConnectionRig();
+
+// Aus test_emulator_receive.cpp: gibt dessen Linie samt DataLinkLayern frei, auch wenn ein Fall mitten drin abbrach.
+void releaseEmulatorReceiveRig();
+
+// Aus test_emulator_send.cpp und test_emulator_line.cpp: geben deren Vorrichtungen frei, auch nach einem Abbruch.
+void releaseEmulatorSendRig();
+void releaseEmulatorLineRig();
+
+// Aus test_emulator_voltage.cpp und test_emulator_scenarios.cpp (Schritt 5): ebenso.
+void releaseEmulatorVoltageRig();
+void releaseEmulatorScenarioRig();
+
+// Aus test_emulator_tcp.cpp (Schritt 6, nur nativ): ebenso.
+void releaseEmulatorTcpRig();
+
 // ---------------------------------------------------------------------------------------------------
 // Ausgabekanal für Unity
 // ---------------------------------------------------------------------------------------------------
@@ -341,6 +358,13 @@ void setUp()
 
 void tearDown()
 {
+    releaseEmulatorConnectionRig();
+    releaseEmulatorReceiveRig();
+    releaseEmulatorSendRig();
+    releaseEmulatorLineRig();
+    releaseEmulatorVoltageRig();
+    releaseEmulatorScenarioRig();
+    releaseEmulatorTcpRig();
     delete fx;
     fx = nullptr;
 }
@@ -2882,11 +2906,31 @@ static void test_bus_load_percent_is_not_capped()
 // Interface noch Zeit, und genau das ist der Grund, warum die Klasse herausgezogen wurde.
 void runTransmitQueueTests();
 
+// Der Chip-Emulator allein (Ebene 0): Byte für Byte gegen seine Host-Seite, ohne DataLinkLayer und ohne Zeit.
+void runEmulatorNcnTests();
+void runEmulatorTpuart2Tests();
+void runEmulatorConnectionTests();
+void runEmulatorReceiveTests();
+void runEmulatorSendTests();
+void runEmulatorLineTests();
+void runEmulatorVoltageTests();
+void runEmulatorScenarioTests();
+void runEmulatorTcpTests(); // nur nativ, auf der Hardware leer
+
 static int runAllTests()
 {
     UNITY_BEGIN();
 
     runTransmitQueueTests();
+    runEmulatorNcnTests();
+    runEmulatorTpuart2Tests();
+    runEmulatorConnectionTests();
+    runEmulatorReceiveTests();
+    runEmulatorSendTests();
+    runEmulatorLineTests();
+    runEmulatorVoltageTests();
+    runEmulatorScenarioTests();
+    runEmulatorTcpTests();
 
     RUN_TEST(test_connect_reports_connected);
     RUN_TEST(test_bcu_state_runs_through_all_states);
