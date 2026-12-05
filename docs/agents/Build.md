@@ -38,6 +38,9 @@ Was nativ nicht mitläuft, ist `interface_check.cpp` - es instanziiert `ArduinoS
 und die Plattform-Interfaces, und beides gibt es dort nicht. Die Env braucht einen **Host-Compiler im
 `PATH`** (`g++` oder `clang++`); fehlt er, scheitert sie beim Übersetzen, ohne die anderen beiden zu
 berühren.
+Unter Windows linkt `native_test` zusätzlich `ws2_32` für `Bus::Tcp` (Winsock, `docs/agents/Emulator.md`). Das hängt
+`scripts/native_winsock.py` (`extra_scripts` nur dieser Env) an, und zwar nur unter Windows: `#pragma comment(lib, ...)`
+kennt nur MSVC, und ein festes `-lws2_32` scheiterte unter Linux und macOS. Die TCP-Fälle laufen nur nativ.
 
 `pio run` ist **kein Einstiegspunkt** und scheitert im Linker mit `undefined reference to 'setup'`:
 `setup()` und `loop()` kommen aus `test/test_tpuart/test_main.cpp`, und dieser Ordner wird nur bei
@@ -155,9 +158,57 @@ USB-Port am Ende jedes Testlaufs verschwand. Die Ursache lag aber nicht am USB, 
 Unity-Anbindung von PlatformIO (siehe `unity_config.h` oben). Mit eigener `unity_config.h` läuft der
 Upload ganz normal über USB, auch mehrfach hintereinander. Die J-Link-Env ist damit weg.
 
+### Tests des Chip-Emulators
+
+Der Emulator hat drei Ebenen, alle in `test/test_tpuart/test_emulator_*.cpp` und in dieselbe Sammlung eingehängt
+(`test_main.cpp`, je Datei eine `runEmulator...Tests()`): der Chip allein, Byte für Byte gegen seine Host-Seite
+(Ebene 0, `ncn`, `tpuart2`); der Treiber gegen den Chip (`connection`, `receive`, `send`); mehrere Geräte an einer
+`Bus::Local` samt Spannung, Szenarien und Zufallslauf (`line`, `voltage`, `scenarios`); und `Bus::Tcp` (`tcp`). Stand dieser
+Fassung: `native_test` 288 bestanden, 2 übersprungen. Jede Datei räumt ihre Vorrichtung in `tearDown()` über
+`releaseEmulator...Rig()` weg (Unity springt per `longjmp` aus einem fehlgeschlagenen Fall, ein Rig auf dem Stapel würde
+dabei nicht zerstört).
+
+- **Nativ** läuft alles mit der gestellten Uhr; die ganze Emulator-Sammlung kostet rund eine Sekunde.
+- **Auf Hardware** (`pico_test`, `esp32_test`) läuft alles bis auf `Bus::Tcp` (die ganze Datei ist dort leer, Sockets gibt
+  es nur auf dem Host). Die Uhr ist dort echt, jede Frist des Treibers kostet ihre Zeit. Deshalb:
+  - Fälle, die auf eine Frist des Treibers warten, laufen nativ mit allen fünf Chipvarianten, **auf Hardware nur mit dem
+    NCN5130** (`SLOW_KINDS` in `EmulatorRig.h`) - die Fristen sind die des Treibers, nicht die der Variante.
+  - **Nur nativ**: der Zufallslauf `test_scenario_random_run_against_a_reference_model` (er prüft nichts, was die
+    Hardware anders machte) sowie `test_voltage_driver_loses_and_regains_the_connection` (F28) und
+    `test_voltage_muted_chip_reports_connection_loss` (I55), beide in `test_emulator_voltage.cpp` - sie warten auf dieselbe
+    Frist wie `I49`, der auf Hardware allein bleibt. Alle drei melden sich dort mit `TEST_IGNORE_MESSAGE` bzw. laufen nicht.
+  - Ob die Hardwareläufe der Emulator-Sammlung gemessen wurden, steht in `History.md`; vor einer Freigabe sind sie zu fahren
+    (`pump()` ist auf der Hardware Echtzeit, die Laufzeit ist dort nicht gemessen).
+- **`Bus::Tcp` ist nur auf dem Host** (`TPUART_EMULATOR_TCP`, von `ARDUINO_ARCH_RP2040`, `ARDUINO_ARCH_ESP32` und
+  `ESP_PLATFORM` abgeschaltet); `Tcp.cpp` übersetzt dort zu nichts, `pico_test` und `esp32_test` bauen unverändert.
+  Eine Ausnahme gibt es nativ: der Fall "Gescheiterter Aufbau" läuft **nur unter POSIX** (unter Windows dauert ein abgewiesener
+  Aufbau auf Loopback rund 2 s und ist übersprungen).
+- **`ws2_32` unter Windows (nativ)**: `native_test` linkt es über `scripts/native_winsock.py` (siehe oben, nur unter
+  Windows). **Ein Host-Projekt, das `Bus::Tcp` mit MinGW unter Windows nutzt, muss `ws2_32` selbst linken**; für MSVC steht
+  `#pragma comment(lib, ...)` in `Tcp.cpp`, unter POSIX braucht es nichts.
+- **Der Lauf gegen das echte Virtual ist Opt-in.** `test_tcp_against_virtual` wird übersprungen, solange
+  `TPUART_EMULATOR_VIRTUAL` nicht gesetzt ist. Mit `TPUART_EMULATOR_VIRTUAL=host:port[:name]` (IPv4; das letzte Feld
+  optional, der Name geht mit `-A`/`-B` als Hallo hinaus) hängen sich zwei Geräte an einem `Bus::Tcp` an den externen
+  Zugang einer Linie von OpenKNX Virtual: A = Treiber + NCN5130 als 1.1.201, B = Treiber + TPUART2 als 1.1.202. Sind beide
+  Treiber verbunden (höchstens 6 s), schickt A über `pushTransmitQueue()` ein GroupValueWrite 1 an 7/7/7 und B eines an
+  7/7/6; geprüft wird je Richtung ein positives `L_Data.con`, genau ein Empfang beim anderen und keiner als fremdes beim
+  Absender (je höchstens 2 s plus 300 ms Nachlauf, unabhängig vom Verkehr in Virtual). Danach hört er bis
+  `TPUART_EMULATOR_VIRTUAL_SECONDS` (Vorgabe 7, ab dem Start) weiter mit und berichtet Zähler und Telegramme beider
+  Geräte. Andere Telegramme sendet er nicht. Beispiel: `TPUART_EMULATOR_VIRTUAL=127.0.0.1:3005:e2-sensor pio test -e native_test -f test_tpuart`
+  (unter PowerShell vorher `$env:TPUART_EMULATOR_VIRTUAL = "..."`). Der Port ist der des externen Zugangs der Linie in Virtual,
+  nicht fest.
+- Unter Linux (WSL, g++ 13) läuft die Sammlung ebenfalls grün; macOS ist nur dem Code nach berücksichtigt.
+
 ### `library.json`
 
-Version **2.0.1**. `frameworks`/`platforms` sind gesetzt, damit der LDF keine fremden Plattformen
+Version **2.1.0**. `frameworks`/`platforms` sind gesetzt, damit der LDF keine fremden Plattformen
 versucht. Einen `srcFilter` braucht es nicht: `src/` enthält ausschließlich Library-Code.
 **Legst du eine Datei in `src/`, die nicht Teil der Library ist, brauchst du den Filter wieder.**
 Testcode braucht hier keinen Eintrag - er liegt in `test/`, was ein Verbraucher nie sieht.
+Der Emulator (`src/TPUart/Emulator/`, `Interface/Emulator.*`) liegt dagegen in `src/`, ist aber **opt-in über
+`-D TPUART_EMULATOR`** (Vorgabe: aus): jede seiner `.cpp` ist darin eingeschlossen und übersetzt ohne den Schalter zu
+einer leeren Übersetzungseinheit, jede seiner `.h` bricht ohne ihn mit `#error` ab. Ein Firmware-Build enthält ihn also
+nicht und braucht keinen Eintrag in `library.json`. Die Test-Envs (`native_test`, `pico_test`, `esp32_test`) setzen den
+Schalter im gemeinsamen `[env]` von `platformio.ini`; mehr braucht der Emulator dort nicht. `Bus/Tcp.cpp` ist zusätzlich
+über `TPUART_EMULATOR_TCP` auf `ARDUINO_ARCH_RP2040`, `ARDUINO_ARCH_ESP32` und `ESP_PLATFORM` abgeschaltet (der Vorgabewert
+1 gilt nur bei gesetztem `TPUART_EMULATOR`); die übrigen Dateien sind portabel (kein STL, kein Heap, nichts Hostgebundenes).

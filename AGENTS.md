@@ -13,6 +13,11 @@ und Verwandte). Vom Arduino-Framework kommen nur die Zeitfunktionen und, im gene
 Adapter `ArduinoSerial<T>`, die `Stream`-artige Klasse des Aufrufers. Welche Cores und
 Plattformversionen dafür gezogen werden, steht in `platformio.ini` und nur dort.
 
+Dazu gehört ein **Chip-Emulator** für NCN5120/5121/5130 und TPUART2/2+ (`src/TPUart/Emulator/`, nur mit `-D TPUART_EMULATOR`
+gebaut), aus den Datenblättern gebaut. Er hängt über `Interface::Emulator` als UART-Gegenseite unter dem `DataLinkLayer` - für Tests ohne Hardware und
+als Host-Chip eines KNX-Geräts auf dem PC. Seine Linie ist `Bus::Local` (im Prozess, mehrere Geräte) oder `Bus::Tcp`
+(nur Host, an eine TP-Linie von OpenKNX Virtual). Er hat keine Uhr; alles Weitere steht in `docs/agents/Emulator.md`.
+
 In **`docs/datasheets/`** liegen fünf Herstellerdokumente, und sie sind die Autorität für
 Protokollzeiten und Opcodes. **Sie sind nicht im Repository und dürfen dort auch nicht hinein**
 (`.gitignore`) - lokal können sie also fehlen. Verwiesen wird trotzdem weiter über diese Pfade; fehlt eine
@@ -36,7 +41,7 @@ Bewusst nicht per `@` eingebunden, damit sie nur bei Bedarf in den Kontext komme
 
 | Datei | Inhalt |
 |---|---|
-| `docs/agents/Interface.md` | UART-Interfaces: `Abstract`, `RP2040`, `ESP32`, `ArduinoSerial`, `Dummy` |
+| `docs/agents/Interface.md` | UART-Interfaces: `Abstract`, `RP2040`, `ESP32`, `ArduinoSerial`, `Dummy`, `Emulator` |
 | `docs/agents/DataLinkLayer.md` | Aufbau des DataLinkLayer, `tick()`/`loop()`, Ringpuffer, Frame-Flags, Zustände, Nebenläufigkeit |
 | `docs/agents/Timer.md` | Tick-Antrieb, Timer-Singleton, IRQ-Priorität, `Timer::trigger()` |
 | `docs/agents/Connection.md` | Verbindungsaufbau, Lesen der internen Register, Konfigurationsepoche, Verbindungsüberwachung, `SystemState` |
@@ -44,6 +49,9 @@ Bewusst nicht per `@` eingebunden, damit sie nur bei Bedarf in den Kontext komme
 | `docs/agents/Receiver.md` | Quittung, Steuerbytes, Telegrammgröße/CRC/Pause, `Frame`, Wiederholungsfilter, Puffergröße |
 | `docs/agents/Transmitter.md` | Sendewarteschlange, Prioritäten, Sendeablauf, Echo, Wachhund |
 | `docs/agents/Statistics.md` | Zähler, Taktmessung, Flash-Stillstand, Buslast |
+| `docs/agents/Emulator.md` | Chip-Emulator, gemeinsamer Kern: Ablauf, `Bus::Local`, `Bus::Tcp`, Mitschnittformat, Vereinfachungen, offene Datenblattpunkte |
+| `docs/agents/EmulatorNCN.md` | Chip-Emulator: Tabellen und Verhalten von NCN5120/5121/5130 |
+| `docs/agents/EmulatorTPUart2.md` | Chip-Emulator: Tabellen und Verhalten von Siemens TPUART2 und TP-UART 2+ |
 | `docs/agents/Build.md` | Build-Umgebungen, Tests, `library.json` |
 | `docs/agents/Api.md` | Oberfläche für knx, OGM-Common und OFM-Network, `KOMPAT` |
 | `docs/agents/History.md` | Zurückgestellte Entscheidungen, frühere Fehler, offene Punkte |
@@ -61,8 +69,9 @@ und vor einer Freigabe zählen die Hardwareläufe, nicht `native_test` allein (`
   Callbacks und `malloc`/`free` für die Telegramme der Sendequeue (beides ausdrückliche Entscheidungen
   des Anwenders - siehe `docs/agents/Transmitter.md`), dazu `std::vector`/`std::string` innerhalb des
   **`Dummy`-Interfaces und in `Frame::printFrame()`**, was Test- bzw. Diagnosecode ist und nicht
-  Datenpfad. In der Schicht selbst gibt es keinen STL-Container, und der Heap wird nur aus dem
-  Hauptkontext angefasst.
+  Datenpfad; ebenso in den Tests des Emulators (`test/`). Der Emulator selbst (`src/TPUart/Emulator/`) kennt
+  weder STL noch Heap: feste Puffer und Plätze, also keine vierte Ausnahme.
+  In der Schicht selbst gibt es keinen STL-Container, und der Heap wird nur aus dem Hauptkontext angefasst.
 
 ## Arbeitsweise in diesem Projekt
 

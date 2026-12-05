@@ -280,3 +280,24 @@ Implementierungen, alle bisher ausgebaut:
   echter Hardware längst weg wäre. Das ist falsches Zutrauen für genau den Teil, den der Anwender
   als den heiklen benannt hat. Zum absichtlichen Neuscharfmachen eines Skripts gibt es
   `clearData()`.
+- **`Emulator`** (`src/TPUart/Interface/Emulator.h/.cpp`) - UART-Interface zu einem Chip-Emulator
+  (`::TPUart::Emulator::Abstract`, Näheres in `docs/agents/Emulator.md`). Es reicht `begin/end/flush/available/
+  read/write/overflow` an die Host-Seite des Chips durch (`hostBegin()` usw.) und hat selbst keinen Zustand außer
+  der Referenz auf den Chip, **die der Aufrufer überleben lassen muss**.
+  **Nur mit `-D TPUART_EMULATOR`** (Vorgabe aus, siehe `docs/agents/Emulator.md`): ohne den Schalter ist die `.cpp` leer
+  und die `.h` löst `#error` aus. Anders als `Dummy` liegt es **in `src/`**: es ist Teil der Library, damit auch ein Host-Programm
+  (KNX-Gerät als PC-Prozess an Virtual) es ohne Testcode nutzen kann. `TPUart.h` bindet es **nicht** ein, wer es
+  braucht, schreibt `#include "TPUart/Interface/Emulator.h"` und den Chip dazu (`TPUart/Emulator/Ncn5120.h`,
+  `TPUart/Emulator/Tpuart2.h`); wer es nicht einbindet, zahlt nichts, und das Linken wirft Unbenutztes ohnehin fort.
+  `availableForWrite()` meldet immer `TPUART_TX_INTERFACE_BUFFER` - der Emulator nimmt jedes Byte sofort ab,
+  `write()` blockiert nie und gibt immer `true` zurück. `available()` ist die Anzahl, die der Chip ausgabebereit hat
+  (hier immer höchstens 1, siehe `Emulator.md`). **Es misst keine Zeit und stapelt nichts**: ein Byte ist ab dem
+  Moment sichtbar, in dem der Chip es ausgibt, die Pausenerkennung der Schicht läuft also unverändert.
+  **Falle beim Namen**: innerhalb der Klasse ist `Emulator` der eingeschleuste Klassenname, nicht der Namensraum
+  `TPUart::Emulator`; der Chip heißt deshalb dort überall `::TPUart::Emulator::Abstract`. Wer die Klasse von außen
+  benutzt, ist davon nicht betroffen.
+  Aufbau und Antrieb eines Tests: `Interface::Emulator` + `DataLinkLayer`, dazu eine Linie (`Bus::Local`, oder
+  `Bus::Tcp` auf dem Host), an die der Chip mit `attach()` kommt; getickt wird wie sonst aus `tick()`/`loop()`
+  (`Timer::setInterval(0)` in Tests - der Emulator ist nicht unterbrechungsfest, alles läuft aus einem Kontext, siehe
+  `Emulator.md`, "Wozu"), `Bus::Tcp` braucht zusätzlich `loop()` des Hosts. Die Test-Rigs stehen in
+  `test/test_tpuart/EmulatorRig.h`.
